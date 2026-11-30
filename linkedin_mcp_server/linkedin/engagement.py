@@ -37,6 +37,7 @@ browser's locale.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import unicodedata
@@ -162,6 +163,46 @@ SCROLL_REACTIONS_JS = (
 }
 """
 )
+
+# The shape of the open reactions dialog, for when it opened but no row named a
+# profile. Tag names, attribute names, a few stable attribute values and link path
+# shapes only: never text, names or full URLs, so the log carries no person.
+REACTOR_DIALOG_SHAPE_JS = """
+() => {
+  const KEEP = ['data-testid', 'data-component-type', 'role', 'componentkey'];
+  const pathShape = (href) => {
+    try {
+      const parts = new URL(href, location.origin).pathname.split('/').filter(Boolean);
+      return '/' + parts.slice(0, 1).join('/') + (parts.length > 1 ? '/*' : '');
+    } catch (e) { return '?'; }
+  };
+  const shape = (el, depth) => {
+    if (!el || depth > 6) return null;
+    const attrs = {};
+    for (const a of Array.from(el.attributes || [])) {
+      if (KEEP.includes(a.name)) attrs[a.name] = String(a.value).replace(/[0-9]{3,}/g, '#').slice(0, 60);
+      else if (a.name === 'href') attrs.href = pathShape(a.value);
+      else attrs[a.name] = '';
+    }
+    const kids = Array.from(el.children).slice(0, 4).map(c => shape(c, depth + 1)).filter(Boolean);
+    return {tag: el.tagName.toLowerCase(), attrs, children: el.children.length, kids};
+  };
+  const dialogs = Array.from(document.querySelectorAll('dialog[open], [role="dialog"]'));
+  const linkShapes = {};
+  dialogs.forEach(d => d.querySelectorAll('a[href]').forEach(a => {
+    const k = pathShape(a.getAttribute('href'));
+    linkShapes[k] = (linkShapes[k] || 0) + 1;
+  }));
+  const lists = dialogs.flatMap(d => Array.from(d.querySelectorAll('[data-component-type="LazyColumn"]')));
+  return {
+    dialogs: dialogs.map(d => ({tag: d.tagName.toLowerCase(), open: d.hasAttribute('open'),
+      editor: !!d.querySelector('[contenteditable="true"]'), lazyColumns: d.querySelectorAll('[data-component-type="LazyColumn"]').length})),
+    linkShapes,
+    firstList: lists.length ? {children: lists[lists.length - 1].children.length,
+      rows: Array.from(lists[lists.length - 1].children).slice(0, 3).map(c => shape(c, 0))} : null,
+  };
+}
+"""
 
 # Comments, including any replies the page rendered. The comment urn is in the
 # componentkey, and nesting inside another comment is what makes a reply a
@@ -601,4 +642,17 @@ class PostEngagementReader:
                 post.reactions_truncated = True
 
         post.reactors = list(collected.values())[:max_people]
+        if not post.reactors and not post.anonymous_reactors:
+            # The dialog opened yet named nobody: LinkedIn's markup has likely
+            # moved. Log its shape so the readers can be fixed from the log.
+            try:
+                shape = await self._session.run_on_linkedin(REACTOR_DIALOG_SHAPE_JS)
+                logger.warning(
+                    "Reactions dialog opened on %s but no row named a profile; "
+                    "dialog shape: %s",
+                    post_url,
+                    json.dumps(shape, separators=(",", ":")),
+                )
+            except Exception:
+                logger.debug("Could not read the reactions dialog shape", exc_info=True)
         return post

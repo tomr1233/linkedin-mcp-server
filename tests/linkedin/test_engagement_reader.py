@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 from linkedin_mcp_server.linkedin.engagement import (
     ACTIVITY_POST_LINKS_JS,
     COMMENT_ROWS_JS,
+    REACTOR_DIALOG_SHAPE_JS,
     REACTOR_ROWS_JS,
     SCROLL_REACTIONS_JS,
     PostEngagementReader,
@@ -40,7 +41,9 @@ class _FakeSession:
         self._batches = reactor_batches
         self._activity = activity or []
         self._round = 0
+        self.anonymous = 3
         self.scrolls = 0
+        self.shape_reads = 0
         self.delays: list[float] = []
 
         present = MagicMock()
@@ -70,8 +73,11 @@ class _FakeSession:
             self.scrolls += 1
             self._round = min(self._round + 1, len(self._batches) - 1)
             return len(self._batches[self._round])
+        if script is REACTOR_DIALOG_SHAPE_JS:
+            self.shape_reads += 1
+            return {"linkShapes": {"/company/*": 2}, "firstList": {"children": 5}}
         if script is REACTOR_ROWS_JS:
-            return {"rows": self._batches[self._round], "anonymous": 3}
+            return {"rows": self._batches[self._round], "anonymous": self.anonymous}
         raise AssertionError(f"unexpected script: {script[:60]!r}")
 
 
@@ -273,3 +279,28 @@ async def test_headlines_from_both_surfaces_reach_the_result():
         "/in/grace": "Owner at Hopper Roofing",
         "/in/ada": "Founder, Lovelace HVAC",
     }
+
+
+async def test_a_dialog_that_names_nobody_logs_its_shape(caplog):
+    """LinkedIn moving its markup must leave a trail to fix the reader from."""
+    session = _FakeSession(comments=[], reactor_batches=[[]])
+    session.anonymous = 0
+    reader, _ = _reader(session)
+
+    with caplog.at_level("WARNING"):
+        await reader.get_post_engagement(POST)
+
+    assert session.shape_reads == 1
+    assert '"/company/*":2' in caplog.text
+
+
+async def test_a_dialog_that_names_people_reads_no_shape():
+    session = _FakeSession(
+        comments=[],
+        reactor_batches=[[{"name": "Ada Lovelace", "profile_path": "/in/ada"}]],
+    )
+    reader, _ = _reader(session)
+
+    await reader.get_post_engagement(POST)
+
+    assert session.shape_reads == 0
