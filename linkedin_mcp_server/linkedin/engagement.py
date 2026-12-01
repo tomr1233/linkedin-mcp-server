@@ -43,6 +43,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 from patchright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -164,6 +165,25 @@ SCROLL_REACTIONS_JS = (
 """
 )
 
+# True once the reactions list holds a row naming a profile.
+_FIRST_REACTOR_ROW_JS = (
+    "() => {"
+    + _PERSON_HELPERS_JS
+    + """
+  const list = reactorList();
+  return !!(list && list.querySelector('a[href*="/in/"]'));
+}
+"""
+)
+
+
+def _path_shape(path: str) -> str:
+    """A URL path with ids and tokens masked, so a log line names no one."""
+    parts = [p for p in path.split("/") if p][:4]
+    masked = ["*" if len(p) > 24 else re.sub(r"[0-9]{3,}", "#", p) for p in parts]
+    return "/" + "/".join(masked)
+
+
 # The shape of the open reactions dialog, for when it opened but no row named a
 # profile. Tag names, attribute names, a few stable attribute values and link path
 # shapes only: never text, names or full URLs, so the log carries no person.
@@ -194,7 +214,18 @@ REACTOR_DIALOG_SHAPE_JS = """
     linkShapes[k] = (linkShapes[k] || 0) + 1;
   }));
   const lists = dialogs.flatMap(d => Array.from(d.querySelectorAll('[data-component-type="LazyColumn"]')));
+  // Buttons inside the list hold LinkedIn's own UI wording (a retry or a "show
+  // more"), never a person: rows name people through profile links, and there
+  // are none when this runs. Capped, in case that ever stops being true.
+  const listButtons = lists.length
+    ? Array.from(lists[lists.length - 1].querySelectorAll('button')).slice(0, 3).map(b => ({
+        text: (b.innerText || '').trim().slice(0, 40),
+        ariaLabel: b.hasAttribute('aria-label'),
+        disabled: b.disabled || b.getAttribute('aria-disabled') === 'true',
+      }))
+    : [];
   return {
+    listButtons,
     dialogs: dialogs.map(d => ({tag: d.tagName.toLowerCase(), open: d.hasAttribute('open'),
       editor: !!d.querySelector('[contenteditable="true"]'), lazyColumns: d.querySelectorAll('[data-component-type="LazyColumn"]').length})),
     linkShapes,
@@ -593,10 +624,39 @@ class PostEngagementReader:
             post.dialog_missing = True
             return post
 
-        await self._click_first(_REACTION_DETAILS_SELECTOR)
-        if not await self._reactor_list_is_open(timeout=5000):
-            post.dialog_missing = True
-            return post
+        # What LinkedIn fetched while the list opened, as status and path shape
+        # only, for the log below should the list name nobody.
+        responses: list[str] = []
+
+        def note_response(response: Any) -> None:
+            try:
+                if response.request.resource_type in {"xhr", "fetch", "document"}:
+                    responses.append(
+                        f"{response.status} {_path_shape(urlparse(response.url).path)}"
+                    )
+            except Exception:
+                return
+
+        page = self._session.page
+        page.on("response", note_response)
+        try:
+            await self._click_first(_REACTION_DETAILS_SELECTOR)
+            if not await self._reactor_list_is_open(timeout=5000):
+                post.dialog_missing = True
+                return post
+            # The list opens before its rows mount; measured live (2026-12) it
+            # held only a lazy-mount placeholder when read at once. Give the
+            # first row time to arrive before the walk starts counting idle
+            # rounds.
+            try:
+                await page.wait_for_function(_FIRST_REACTOR_ROW_JS, timeout=8000)
+            except PlaywrightTimeoutError:
+                logger.debug("No reactor row mounted within 8s on %s", post_url)
+        finally:
+            try:
+                page.remove_listener("response", note_response)
+            except Exception:
+                logger.debug("Could not remove the response listener", exc_info=True)
 
         collected: dict[str, Person] = {}
 
@@ -649,9 +709,10 @@ class PostEngagementReader:
                 shape = await self._session.run_on_linkedin(REACTOR_DIALOG_SHAPE_JS)
                 logger.warning(
                     "Reactions dialog opened on %s but no row named a profile; "
-                    "dialog shape: %s",
+                    "dialog shape: %s; responses while opening: %s",
                     post_url,
                     json.dumps(shape, separators=(",", ":")),
+                    json.dumps(responses[-25:]),
                 )
             except Exception:
                 logger.debug("Could not read the reactions dialog shape", exc_info=True)

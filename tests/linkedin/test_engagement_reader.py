@@ -18,6 +18,7 @@ from linkedin_mcp_server.linkedin.engagement import (
     REACTOR_ROWS_JS,
     SCROLL_REACTIONS_JS,
     PostEngagementReader,
+    _FIRST_REACTOR_ROW_JS,
 )
 from linkedin_mcp_server.linkedin.navigation import PageNavigator
 from linkedin_mcp_server.linkedin.session import PageSession
@@ -304,3 +305,32 @@ async def test_a_dialog_that_names_people_reads_no_shape():
     await reader.get_post_engagement(POST)
 
     assert session.shape_reads == 0
+
+
+async def test_the_walk_waits_for_a_first_row_before_scrolling():
+    """Live, the list opened before its rows mounted and read as empty."""
+    session = _FakeSession(
+        comments=[],
+        reactor_batches=[[{"name": "Ada Lovelace", "profile_path": "/in/ada"}]],
+    )
+    reader, _ = _reader(session)
+
+    await reader.get_post_engagement(POST)
+
+    scripts = [c.args[0] for c in session.page.wait_for_function.await_args_list]
+    assert _FIRST_REACTOR_ROW_JS in scripts
+
+
+async def test_the_response_listener_is_removed_with_what_was_installed():
+    """Playwright matches listeners by identity; a stray one outlives the call."""
+    session = _FakeSession(
+        comments=[],
+        reactor_batches=[[{"name": "Ada Lovelace", "profile_path": "/in/ada"}]],
+    )
+    reader, _ = _reader(session)
+
+    await reader.get_post_engagement(POST)
+
+    installed = [c.args for c in session.page.on.call_args_list]
+    removed = [c.args for c in session.page.remove_listener.call_args_list]
+    assert installed and installed == removed

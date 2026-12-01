@@ -686,6 +686,8 @@ def semantic_program_id(program: str) -> str:
         ('[componentkey^="replaceableComment_"]\';', "comment_rows"),
         ("anonymous += 1", "reactor_rows"),
         ("scroller.scrollTop = scroller.scrollHeight", "scroll_reactions"),
+        ("return !!(list && list.querySelector", "reactor_row_ready"),
+        ("const listButtons", "reactor_dialog_shape"),
         ("hasInvite", "connection_action_signals"),
         ("expanded === 'false'", "open_more_button"),
         ("hasIncomingActionRow", "incoming_accept"),

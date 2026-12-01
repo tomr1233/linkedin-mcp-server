@@ -7,6 +7,7 @@ and commented silently becoming two rows, or two different people becoming one.
 
 from linkedin_mcp_server.linkedin.engagement import (
     Comment,
+    _path_shape,
     Person,
     PostEngagement,
     fold_name,
@@ -238,3 +239,14 @@ class TestRenderEngagementText:
             ],
         )
         assert "/in/ada — Founder, Lovelace HVAC" in render_engagement_text([post])
+
+
+class TestPathShape:
+    def test_masks_ids_and_long_tokens(self):
+        shape = _path_shape(
+            "/voyager/api/graphql/queryId=voyagerSocialDashReactions.abcdef0123456789"
+        )
+        assert shape == "/voyager/api/graphql/*"
+
+    def test_masks_numeric_ids(self):
+        assert _path_shape("/api/v2/items/1234567") == "/api/v2/items/#"

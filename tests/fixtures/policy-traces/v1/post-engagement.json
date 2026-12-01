@@ -111,6 +111,13 @@
     },
     {
       "call": "get_post_engagement",
+      "callback_id": "callback-2",
+      "event": "response",
+      "kind": "listener.add",
+      "section": "post"
+    },
+    {
+      "call": "get_post_engagement",
       "kind": "locator.create",
       "locator": "reaction_details",
       "parent": null,
@@ -162,6 +169,22 @@
       "section": "post",
       "state": "visible",
       "timeout_ms": 5000
+    },
+    {
+      "arg": null,
+      "call": "get_post_engagement",
+      "kind": "wait_for_function",
+      "operation": "reactor_row_ready",
+      "program_digest": "7dd0c6b0bbc1",
+      "section": "post",
+      "timeout_ms": 8000
+    },
+    {
+      "call": "get_post_engagement",
+      "callback_id": "callback-2",
+      "event": "response",
+      "kind": "listener.remove",
+      "section": "post"
     },
     {
       "call": "get_post_engagement",
