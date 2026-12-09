@@ -158,8 +158,21 @@ SCROLL_REACTIONS_JS = (
     + """
   const scroller = reactorList();
   if (!scroller) return 0;
+  // Measured live (2026-12): the list can open holding only a lazy-mount
+  // placeholder and a trailing item with a single "load more" button, and no
+  // row mounts until one of them is acted on. Placeholders are brought into
+  // view; the button is clicked. It is told apart by structure, never by its
+  // wording: the last item of the list, holding a button and no link at all.
+  // A reactor row always holds a profile link, so its own buttons (connect,
+  // follow) are never the ones clicked.
+  scroller.querySelectorAll('[data-lazy-mount-id]').forEach(p => p.scrollIntoView({block: 'nearest'}));
   scroller.scrollTop = scroller.scrollHeight;
-  if (scroller.lastElementChild) scroller.lastElementChild.scrollIntoView({block: 'end'});
+  const last = scroller.lastElementChild;
+  if (last) {
+    last.scrollIntoView({block: 'end'});
+    const more = last.querySelector('a[href]') ? null : last.querySelector('button');
+    if (more && !more.disabled && more.getAttribute('aria-disabled') !== 'true') more.click();
+  }
   return scroller.querySelectorAll('a[href*="/in/"]').length;
 }
 """
@@ -645,9 +658,11 @@ class PostEngagementReader:
                 post.dialog_missing = True
                 return post
             # The list opens before its rows mount; measured live (2026-12) it
-            # held only a lazy-mount placeholder when read at once. Give the
-            # first row time to arrive before the walk starts counting idle
+            # held only a lazy-mount placeholder and a "load more" button, and
+            # waiting alone mounted nothing in 8s. Act on both once, then give
+            # the first row time to arrive before the walk starts counting idle
             # rounds.
+            await self._session.run_on_linkedin(SCROLL_REACTIONS_JS)
             try:
                 await page.wait_for_function(_FIRST_REACTOR_ROW_JS, timeout=8000)
             except PlaywrightTimeoutError:

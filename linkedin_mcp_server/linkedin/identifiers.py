@@ -145,6 +145,11 @@ _THREAD_ROUTE = ("messaging", "thread")
 # and both are accepted.
 _POST_ROUTE = ("feed", "update")
 _SHARE_ROUTE = ("posts",)
+# The urn a /posts/ slug embeds: `alice_hello-ugcPost-7532553192828735488-IzUr`.
+# Measured live (2026-12): the same post read through its /posts/ slug showed no
+# reactions control, while its /feed/update/urn:li:ugcPost:<id>/ form opened
+# the reactor list. So a slug that names its urn is read through that form.
+_SHARE_SLUG_URN = re.compile(r"-(activity|ugcPost|share)-([0-9]{6,})(?:-|$)")
 
 # A LinkedIn job id is the number in /jobs/view/<id>. Everything that produces
 # one here extracts ``\d+``, and anything else navigates to a 404 that costs a
@@ -536,6 +541,10 @@ def classify_engagement_target(value: str) -> tuple[str, str]:
                     "That /posts/ link does not name a post. Pass the permalink "
                     "exactly as LinkedIn wrote it."
                 )
+            embedded = _SHARE_SLUG_URN.search(slug)
+            if embedded:
+                kind, number = embedded.groups()
+                return "post", post_update_url(f"urn:li:{kind}:{number}", "/")
             return "post", share_permalink_url(slug)
         if segments[0].lower() == _PERSON_ROUTE:
             return "person", normalize_person_identifier(value)

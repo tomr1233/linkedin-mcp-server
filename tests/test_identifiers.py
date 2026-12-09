@@ -613,9 +613,28 @@ class TestEngagementTarget:
         assert "urn:li:activity:" in url
         assert "%3A" not in url
 
-    def test_a_share_permalink_is_a_post(self):
+    @pytest.mark.parametrize(
+        ("slug", "urn"),
+        [
+            (
+                "williamhgates_ai-policy-activity-7505813874869399552-abcd",
+                "urn:li:activity:7505813874869399552",
+            ),
+            (
+                "codewithimanshu_how-to-ugcPost-7532553192828735488-IzUr",
+                "urn:li:ugcPost:7532553192828735488",
+            ),
+        ],
+    )
+    def test_a_share_permalink_is_read_through_its_urn(self, slug: str, urn: str):
+        """Its slug page shows no reactions control; the urn form opens the list."""
+        kind, url = classify_engagement_target(f"https://www.linkedin.com/posts/{slug}")
+        assert kind == "post"
+        assert url == f"https://www.linkedin.com/feed/update/{urn}/"
+
+    def test_a_share_permalink_without_a_urn_keeps_its_slug(self):
         kind, url = classify_engagement_target(
-            "https://www.linkedin.com/posts/williamhgates_ai-policy-activity-7505813874869399552-abcd"
+            "https://www.linkedin.com/posts/williamhgates_ai-policy"
         )
         assert kind == "post"
         assert url.startswith("https://www.linkedin.com/posts/williamhgates_")

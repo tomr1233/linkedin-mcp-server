@@ -160,7 +160,29 @@ async def test_scrolling_stops_after_two_rounds_that_add_nobody():
 
     await reader.get_post_engagement(POST, max_people=100)
 
-    assert session.scrolls == 2
+    # One to wake the list as it opens, then the two idle rounds.
+    assert session.scrolls == 3
+
+
+async def test_the_list_is_woken_before_waiting_for_its_first_row():
+    """Live, a list left alone mounted no row in 8s: it is acted on first."""
+    session = _FakeSession(
+        comments=[], reactor_batches=[[], [{"name": "Ada", "profile_path": "/in/ada"}]]
+    )
+    scrolls_at_wait: list[int] = []
+    session.page.wait_for_function = AsyncMock(
+        side_effect=lambda script, *a, **k: (
+            scrolls_at_wait.append(session.scrolls)
+            if script is _FIRST_REACTOR_ROW_JS
+            else None
+        )
+    )
+    reader, _ = _reader(session)
+
+    result = await reader.get_post_engagement(POST, max_people=100)
+
+    assert scrolls_at_wait == [1]
+    assert [r["url"] for r in result["references"]["post_engagement"]] == ["/in/ada"]
 
 
 async def test_one_round_that_lands_late_does_not_end_the_walk():
@@ -182,6 +204,7 @@ async def test_rows_a_lazy_list_unmounted_are_still_counted():
     session = _FakeSession(
         comments=[],
         reactor_batches=[
+            [],  # as it opens, before the list is woken
             [{"name": "Ada", "profile_path": "/in/ada"}],
             [{"name": "Grace", "profile_path": "/in/grace"}],
             [{"name": "Grace", "profile_path": "/in/grace"}],

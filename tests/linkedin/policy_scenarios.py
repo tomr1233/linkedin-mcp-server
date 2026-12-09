@@ -1011,7 +1011,7 @@ async def _post_engagement_scenario() -> dict[str, Any]:
             "evaluate:reactor_rows",
             *([{"rows": rows, "anonymous": 1, "present": True}] * 3),
         )
-        .script("evaluate:scroll_reactions", 1, 1)
+        .script("evaluate:scroll_reactions", 1, 1, 1)
         .script("wait_for_selector:engagement_ready", None)
         .script("reaction_details.count", 1)
         .script("reaction_details.first.scroll_into_view", None)
