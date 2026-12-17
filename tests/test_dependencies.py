@@ -95,6 +95,7 @@ def _a_live_browser() -> MagicMock:
     """
     browser = MagicMock()
     browser.page.is_closed.return_value = False
+    browser.page_crashed = False
     browser.context.browser.is_connected.return_value = True
     return browser
 
@@ -1293,6 +1294,7 @@ class _Browser:
         self.closes = 0
         self.during_close: Any = None
         self.is_authenticated = True
+        self.page_crashed = False
         self.page = SimpleNamespace(is_closed=lambda: _answer(self.page_closed))
 
     @property
@@ -1427,9 +1429,9 @@ class TestADeadBrowserIsNoticedBeforeTheCall:
             # The page decides alone: once teardown has begun the context read
             # can raise, and that must not erase what the page already said.
             ({"page_closed": True, "context_error": RuntimeError("gone")}, True),
-            # The coverage boundary. A dead Node driver and a renderer crash
-            # that leaves the page open both read as live here, and fail
-            # inside the tool as they did before.
+            # The coverage boundary. A dead Node driver reads as live here and
+            # fails inside the tool. A renderer crash reads as live too: the
+            # browser is usable, so only its page is replaced.
             ({}, False),
             ({"connected": None}, False),
             ({"page_closed": RuntimeError("unreadable")}, False),
@@ -2004,3 +2006,29 @@ class TestTheCallerSeesAnOrdinaryFailure:
         assert relayed.value is raised.value
         assert attempts == 1
         backend.recover.assert_not_awaited()
+
+
+class TestThePageIsReplaced:
+    """A heavy tool gets a blank page, and nobody is handed a crashed one."""
+
+    @pytest.mark.parametrize(
+        ("fresh_page", "crashed", "replaced"),
+        [(False, False, 0), (True, False, 1), (False, True, 1), (True, True, 1)],
+    )
+    async def test_when_asked_or_crashed(self, driver, fresh_page, crashed, replaced):
+        manager = await driver.drv.get_or_create_browser()
+        manager.page_crashed = crashed
+        new_page = MagicMock(is_closed=lambda: False)
+
+        async def replace_page() -> Any:
+            manager.page = new_page
+
+        manager.replace_page = AsyncMock(side_effect=replace_page)
+
+        await get_ready_extractor(None, tool_name="t", fresh_page=fresh_page)
+
+        assert manager.replace_page.await_count == replaced
+        assert manager.closes == 0, "the browser itself stays up"
+        driver.extractor.assert_called_once_with(manager.page)
+        # The timeout belongs to the page, so a new one starts without it.
+        assert new_page.set_default_timeout.call_count == replaced

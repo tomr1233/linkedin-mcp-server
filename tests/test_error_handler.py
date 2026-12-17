@@ -501,3 +501,11 @@ class TestAnAlreadyShapedToolErrorPassesThrough:
 
         # That the pass-through is for ToolError only, and an unknown exception
         # still reaches the catch-all, is `test_reraises_unknown_exception` above.
+
+
+@pytest.mark.parametrize("message", ["Page.goto: Page crashed", "Target crashed"])
+def test_a_page_crash_says_so_and_asks_for_a_retry(message):
+    from patchright.async_api import Error
+
+    with pytest.raises(ToolError, match="page crashed.*Run the tool again"):
+        raise_tool_error(Error(message), "get_post_engagement")

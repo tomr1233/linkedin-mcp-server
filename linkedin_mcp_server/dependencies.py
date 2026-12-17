@@ -21,6 +21,7 @@ from linkedin_mcp_server.drivers.browser import (
     close_unusable_browser,
     ensure_authenticated,
     get_or_create_browser,
+    replace_browser_page,
 )
 from linkedin_mcp_server.error_handler import raise_tool_error
 from linkedin_mcp_server.exceptions import (
@@ -167,9 +168,11 @@ def _browser_is_unusable(browser: BrowserManager) -> bool:
 
     Two signals, both already delivered by the driver: the active page closed, or
     the browser it belongs to disconnected (Chromium exited while the Node driver
-    lived on). Neither costs a round trip. They miss a driver that died itself
-    and a renderer crash that leaves the page open; those still fail inside the
-    tool, as before. An event that has not arrived yet is caught by a later call.
+    lived on). Neither costs a round trip. They miss a driver that died itself,
+    which still fails inside the tool. A renderer crash leaves the page open and
+    the browser usable, so it is not judged here: ``get_ready_extractor``
+    replaces the page. An event that has not arrived yet is caught by a later
+    call.
 
     Only positive evidence counts. A missing browser handle or a property that
     raises says nothing about whether Chromium is gone, and closing a browser
@@ -216,8 +219,14 @@ async def get_ready_extractor(
     ctx: Context | None,
     *,
     tool_name: str,
+    fresh_page: bool = False,
 ) -> LinkedInExtractor:
-    """Run bootstrap gating, then acquire an authenticated extractor."""
+    """Run bootstrap gating, then acquire an authenticated extractor.
+
+    *fresh_page* starts the tool on a blank page, for a tool whose pages are
+    heavy enough that reusing one across calls runs out of memory. A crashed
+    page is replaced for every tool.
+    """
     try:
         await ensure_tool_ready_or_raise(tool_name, ctx)
         browser = await get_or_create_browser()
@@ -228,6 +237,8 @@ async def get_ready_extractor(
         if _browser_is_unusable(browser):
             browser = await _shut_down_unusable_browser(browser)
         await ensure_authenticated()
+        if fresh_page or browser.page_crashed:
+            await replace_browser_page(browser)
         return LinkedInExtractor(browser.page)
     except AuthenticationError as e:
         # Boundary validation may run first, but no tool work has started here,

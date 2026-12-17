@@ -10,6 +10,7 @@ import logging
 from typing import NoReturn
 
 from fastmcp.exceptions import ToolError
+from patchright.async_api import Error as PlaywrightError
 
 from linkedin_mcp_server.core.proxy_errors import (
     redact_proxy_credentials,
@@ -70,6 +71,13 @@ def _raise_tool_error_with_diagnostics(
     if diagnostics is not None:
         message = format_tool_error_with_diagnostics(message, diagnostics)
     raise ToolError(message) from exception
+
+
+def _is_page_crash(exception: Exception) -> bool:
+    """Whether the driver reported that the page's renderer died."""
+    return isinstance(exception, PlaywrightError) and (
+        "Page crashed" in str(exception) or "Target crashed" in str(exception)
+    )
 
 
 def raise_tool_error(exception: Exception, context: str = "") -> NoReturn:
@@ -296,6 +304,14 @@ def raise_tool_error(exception: Exception, context: str = "") -> NoReturn:
             str(exception),
             context=context,
         )
+
+    # No issue diagnostics: the usual cause is the machine running out of memory.
+    elif _is_page_crash(exception):
+        logger.warning("Browser page crashed%s", ctx)
+        raise ToolError(
+            "The browser page crashed, usually because the server ran out of "
+            "memory. Run the tool again; it will use a new page."
+        ) from None
 
     else:
         # The catch-all for exceptions nothing else classified, so a raw driver

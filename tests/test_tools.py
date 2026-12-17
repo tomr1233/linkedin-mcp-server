@@ -526,6 +526,7 @@ class TestPersonTool:
         # the auth failure this test is about.
         mock_browser = MagicMock()
         mock_browser.page.is_closed.return_value = False
+        mock_browser.page_crashed = False
         mock_browser.context.browser.is_connected.return_value = True
         monkeypatch.setattr(
             "linkedin_mcp_server.dependencies.ensure_tool_ready_or_raise",
@@ -818,6 +819,7 @@ class TestPersonTool:
         # the auth failure this test is about.
         mock_browser = MagicMock()
         mock_browser.page.is_closed.return_value = False
+        mock_browser.page_crashed = False
         mock_browser.context.browser.is_connected.return_value = True
         monkeypatch.setattr(
             "linkedin_mcp_server.dependencies.ensure_tool_ready_or_raise",
@@ -2546,7 +2548,7 @@ class TestPostEngagementTool:
 
         mcp = FastMCP("test")
         register_post_tools(mcp)
-        serve_extractor(mock_extractor)
+        ready = serve_extractor(mock_extractor)
         tool_fn = await get_tool_fn(mcp, "get_post_engagement")
         result = await tool_fn(
             "https://www.linkedin.com/in/williamhgates/",
@@ -2560,6 +2562,9 @@ class TestPostEngagementTool:
             max_people=25,
         )
         assert result["sections"]["post_engagement"] == "Post: ..."
+        # A page reused across posts grows until the container is OOM-killed.
+        assert ready.await_args is not None
+        assert ready.await_args.kwargs["fresh_page"] is True
 
     async def test_reads_one_post_unless_told_otherwise(
         self, mock_context, serve_extractor

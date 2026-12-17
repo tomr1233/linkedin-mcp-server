@@ -140,6 +140,9 @@ class BrowserManager:
         self._containment: WindowsJob | None = None
         self._context: BrowserContext | None = None
         self._page: Page | None = None
+        # A crashed page still answers ``is_closed()`` with False, and every
+        # navigation on it fails, so the crash event is the only sign of it.
+        self._page_crashed = False
         self._is_authenticated = False
         #: Set when a headed launch was attempted and refused, which is the only
         #: reliable way to learn that this machine has nowhere to put a window.
@@ -551,9 +554,9 @@ class BrowserManager:
                 # Fails closed. Falling back to real headless would restore the
                 # token the caller believes is gone, and falling back to the
                 # visible window would put one on their screen unannounced.
-                self._page = await open_hidden_page(self._context, startup)
+                self._adopt_page(await open_hidden_page(self._context, startup))
             else:
-                self._page = startup
+                self._adopt_page(startup)
 
             logger.info("Browser context and page ready")
 
@@ -778,6 +781,47 @@ class BrowserManager:
                 "Browser not started. Use async context manager or call start()."
             )
         return self._page
+
+    @property
+    def page_crashed(self) -> bool:
+        """Whether the current page's renderer died while the browser lived on."""
+        return self._page_crashed
+
+    def _adopt_page(self, page: Page) -> None:
+        """Make *page* the current one and watch it for a renderer crash."""
+        self._page = page
+        self._page_crashed = False
+
+        def note_crash(_: object) -> None:
+            # A page already replaced says nothing about the current one.
+            if self._page is page:
+                self._page_crashed = True
+                logger.warning("The browser page crashed; the next call replaces it")
+
+        page.on("crash", note_crash)
+
+    async def replace_page(self) -> Page:
+        """Swap the current page for a blank one in the same context.
+
+        Closing a page ends its renderer, which is what gives its memory back:
+        one page reused across posts grew until the container was OOM-killed.
+        The session lives in the context, so it carries over. The new page is
+        opened first because Chromium may exit with its last page.
+
+        The caller must hold the browser to itself: anything still using the
+        old page loses it.
+        """
+        previous = self.page
+        if self._windowless:
+            self._adopt_page(await open_hidden_page(self.context, previous))
+            return self.page
+        self._adopt_page(await self.context.new_page())
+        try:
+            await asyncio.wait_for(previous.close(), timeout=_CLEANUP_TIMEOUT_SECONDS)
+        except Exception:
+            # The new page works either way; only the old one's memory is kept.
+            logger.warning("Could not close the replaced page", exc_info=True)
+        return self.page
 
     @property
     def context(self) -> BrowserContext:

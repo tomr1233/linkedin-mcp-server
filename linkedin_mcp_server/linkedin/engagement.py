@@ -523,7 +523,9 @@ class PostEngagementReader:
         try:
             await locator.first.wait_for(state="visible", timeout=timeout)
             return True
-        except Exception:
+        except PlaywrightTimeoutError:
+            # Only a timeout: a crashed page must fail the call, not read as a
+            # post without reactions.
             return False
 
     async def _click_first(self, selector: str, *, timeout: int = 5000) -> None:

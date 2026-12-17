@@ -155,7 +155,9 @@ def register_post_tools(
             rather than a fact, since two people sharing a name would merge.
         """
         try:
-            extractor = await get_ready_extractor(ctx, tool_name="get_post_engagement")
+            extractor = await get_ready_extractor(
+                ctx, tool_name="get_post_engagement", fresh_page=True
+            )
             logger.info(
                 "Reading post engagement: url='%s', max_posts=%d, max_people=%d",
                 url,

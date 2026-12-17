@@ -638,6 +638,9 @@ def _fake_playwright(
     class _Page:
         url = "about:blank"
 
+        def on(self, event, handler):
+            """Accept the crash listener every working page gets."""
+
         async def close(self):
             return None
 

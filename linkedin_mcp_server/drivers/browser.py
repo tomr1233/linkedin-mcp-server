@@ -148,6 +148,12 @@ def _apply_browser_settings(browser: BrowserManager) -> None:
     browser.page.set_default_timeout(config.browser.default_timeout)
 
 
+async def replace_browser_page(browser: BrowserManager) -> None:
+    """Give *browser* a blank page that has the same settings as the old one."""
+    await browser.replace_page()
+    _apply_browser_settings(browser)
+
+
 async def _log_feed_failure_context(
     browser: BrowserManager,
     reason: str,

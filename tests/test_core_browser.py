@@ -254,6 +254,9 @@ class TestTheWindowlessLaunchEndToEnd:
                 self.url = url
                 self.closed = False
 
+            def on(self, event, handler):
+                """Accept the crash listener every working page gets."""
+
             async def close(self):
                 self.closed = True
                 recorder["hidden_present_at_close"] = any(
@@ -1464,3 +1467,51 @@ async def test_start_orders_driver_containment_guard_and_launch(tmp_path, monkey
             await manager.start()
 
     assert events[:4] == ["driver", "contain", "guard", "launch"]
+
+
+class TestReplacePage:
+    """One page is swapped for another without touching the context."""
+
+    @staticmethod
+    def _manager(tmp_path):
+        manager = BrowserManager(user_data_dir=tmp_path / "profile", headless=False)
+        order: list[str] = []
+        old, new = MagicMock(name="old"), MagicMock(name="new")
+        old.close = AsyncMock(side_effect=lambda: order.append("close old"))
+
+        async def new_page():
+            order.append("open new")
+            return new
+
+        manager._context = MagicMock(new_page=new_page)
+        manager._adopt_page(old)
+        return manager, old, new, order
+
+    async def test_the_new_page_opens_before_the_old_one_closes(self, tmp_path):
+        manager, _, new, order = self._manager(tmp_path)
+
+        await manager.replace_page()
+
+        assert manager.page is new
+        assert order == ["open new", "close old"]
+
+    async def test_a_crash_is_remembered_until_the_page_is_replaced(self, tmp_path):
+        manager, old, _, _ = self._manager(tmp_path)
+        crash = old.on.call_args.args[1]
+        assert not manager.page_crashed
+
+        crash(old)
+        assert manager.page_crashed
+
+        await manager.replace_page()
+        assert not manager.page_crashed
+        crash(old)
+        assert not manager.page_crashed, "the old page no longer matters"
+
+    async def test_an_old_page_that_will_not_close_does_not_fail_the_swap(
+        self, tmp_path
+    ):
+        manager, old, new, _ = self._manager(tmp_path)
+        old.close.side_effect = RuntimeError("stuck")
+
+        assert await manager.replace_page() is new

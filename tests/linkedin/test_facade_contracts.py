@@ -81,7 +81,7 @@ async def test_constructor_export_and_dependency_use_the_same_facade(monkeypatch
 
     async def browser() -> SimpleNamespace:
         calls.append("browser")
-        return SimpleNamespace(page=page)
+        return SimpleNamespace(page=page, page_crashed=False)
 
     async def authenticated() -> None:
         calls.append("authenticated")

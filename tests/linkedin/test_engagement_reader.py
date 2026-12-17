@@ -11,6 +11,10 @@ from __future__ import annotations
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+from patchright.async_api import Error as PlaywrightError
+from patchright.async_api import TimeoutError as PlaywrightTimeoutError
+
 from linkedin_mcp_server.linkedin.engagement import (
     ACTIVITY_POST_LINKS_JS,
     COMMENT_ROWS_JS,
@@ -357,3 +361,22 @@ async def test_the_response_listener_is_removed_with_what_was_installed():
     installed = [c.args for c in session.page.on.call_args_list]
     removed = [c.args for c in session.page.remove_listener.call_args_list]
     assert installed and installed == removed
+
+
+async def test_a_crash_while_the_list_opens_is_not_a_post_without_reactions():
+    session = _FakeSession(comments=[], reactor_batches=[[]])
+    session.control.wait_for.side_effect = PlaywrightError("Target crashed")
+    reader, _ = _reader(session)
+
+    with pytest.raises(PlaywrightError, match="Target crashed"):
+        await reader.get_post_engagement(POST)
+
+
+async def test_a_list_that_never_opens_still_reads_as_no_reactions():
+    session = _FakeSession(comments=[], reactor_batches=[[]])
+    session.control.wait_for.side_effect = PlaywrightTimeoutError("5000ms exceeded")
+    reader, _ = _reader(session)
+
+    result = await reader.get_post_engagement(POST)
+
+    assert "none readable" in result["sections"]["post_engagement"]
