@@ -634,9 +634,11 @@ def semantic_selector_id(selector: str) -> str:
         "main": "main",
         "[role='menu']": "profile_more_menu",
         "main li label[aria-label]": "conversation_rows",
-        '[data-testid^="ReactionFacepileCollection-"] a[href*="/feed/update/"]': (
-            "reaction_details"
-        ),
+        (
+            'main a:has(svg[id*="-consumption-"])'
+            ':not([componentkey^="replaceableComment_"] a)'
+            ':not(:has([data-testid^="ReactionFacepileCollection-"]))'
+        ): "reaction_details",
         'dialog[open]:not(:has([contenteditable="true"])) '
         '[data-component-type="LazyColumn"]': "reactor_list",
         '[data-testid^="ReactionFacepileCollection-"], '

@@ -153,9 +153,10 @@ Optional additional keys:
   `url`/`text`. One entry per person, merged across the posts that were read.
   Measured against live LinkedIn's server-driven post page (2026-10), none
   re-derivable from the code: `/feed/update/<urn>/reactions/` is a 404, so the
-  reactor list is reachable only by activating the post link inside
-  `[data-testid^="ReactionFacepileCollection-"]` (its other links open
-  reactors' profiles in a new tab); the list is the dialog's
+  reactor list is reachable only by clicking the post's reaction-icon cluster,
+  the link holding `svg[id*="-consumption-"]` outside any comment and outside
+  `[data-testid^="ReactionFacepileCollection-"]`, whose avatars open reactors'
+  profiles in a new tab and hold no post link since 2026-12; the list is the dialog's
   `[data-component-type="LazyColumn"]` and loads its next page only when its
   last child comes into view; both reactor rows and comments now name people
   by vanity slug, so people are merged on profile path, and a display name

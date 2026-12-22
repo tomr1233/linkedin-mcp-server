@@ -101,7 +101,7 @@
       "locator": "reaction_details",
       "parent": null,
       "section": "post",
-      "selector": "[data-testid^=\"ReactionFacepileCollection-\"] a[href*=\"/feed/update/\"]"
+      "selector": "main a:has(svg[id*=\"-consumption-\"]):not([componentkey^=\"replaceableComment_\"] a):not(:has([data-testid^=\"ReactionFacepileCollection-\"]))"
     },
     {
       "call": "get_post_engagement",
@@ -122,7 +122,7 @@
       "locator": "reaction_details",
       "parent": null,
       "section": "post",
-      "selector": "[data-testid^=\"ReactionFacepileCollection-\"] a[href*=\"/feed/update/\"]"
+      "selector": "main a:has(svg[id*=\"-consumption-\"]):not([componentkey^=\"replaceableComment_\"] a):not(:has([data-testid^=\"ReactionFacepileCollection-\"]))"
     },
     {
       "call": "get_post_engagement",

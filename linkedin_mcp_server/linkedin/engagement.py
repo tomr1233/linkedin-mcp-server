@@ -10,10 +10,14 @@ stays put is ``componentkey``, ``data-testid`` and ``data-component-type``.
 Four measurements against live LinkedIn (2026-10) shape this module:
 
 - **There is no reactions URL.** ``/feed/update/<urn>/reactions/`` serves "This
-  page doesn't exist". The reactor list opens from the post link that sits
-  inside ``[data-testid^="ReactionFacepileCollection-"]``. The facepile's other
-  links are reactors' profiles opening in a new tab, so the post link is the
-  only safe thing in it to activate. A click, not a navigation.
+  page doesn't exist". The reactor list opens from a click, not a navigation,
+  on the post's reaction-icon cluster: the link holding the reaction-type icons
+  (``svg[id*="-consumption-"]``, such as ``like-consumption-ring-small``) that is
+  neither inside a comment nor the facepile. Measured live (2026-12): the
+  facepile ``[data-testid^="ReactionFacepileCollection-"]`` no longer holds a
+  post link at all. Its avatars are ``span[role=link]`` without an href, each
+  opening that reactor's profile in a new tab, and each carries a reaction
+  badge with the same icon ids, which is why the facepile is excluded.
 - **The reactor list is a lazy column.** Rows are the children of the dialog's
   ``[data-component-type="LazyColumn"]``, which is also what scrolls. Rows are
   collected across scroll rounds by profile path, so a list that unmounts what
@@ -466,10 +470,14 @@ def render_engagement_text(posts: list[PostEngagement]) -> str:
     return "\n\n".join(blocks)
 
 
-# The post link inside the facepile opens the reactor list; the facepile's other
-# links are reactors' profiles in a new tab.
+# The post's reaction-icon cluster opens the reactor list. Comments carry their
+# own cluster, opening that comment's reactions, and the facepile's avatars
+# carry the same icons as badges while opening a profile in a new tab, so both
+# are excluded rather than relying on document order.
 _REACTION_DETAILS_SELECTOR = (
-    '[data-testid^="ReactionFacepileCollection-"] a[href*="/feed/update/"]'
+    'main a:has(svg[id*="-consumption-"])'
+    ':not([componentkey^="replaceableComment_"] a)'
+    ':not(:has([data-testid^="ReactionFacepileCollection-"]))'
 )
 # The reactor list once it is open. A minimised chat bubble can be a dialog too,
 # and is the only one carrying an editor.
@@ -633,8 +641,9 @@ class PostEngagementReader:
                 )
             )
 
-        # The reactor list only exists behind the facepile; there is no URL
-        # for it. Its absence is a post with nothing to show, not a failure.
+        # The reactor list only exists behind the reaction-icon cluster; there
+        # is no URL for it. Its absence is a post with nothing to show, not a
+        # failure.
         if not await self._session.page.locator(_REACTION_DETAILS_SELECTOR).count():
             post.dialog_missing = True
             return post

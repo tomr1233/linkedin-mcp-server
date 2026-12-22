@@ -1019,7 +1019,11 @@ async def _post_engagement_scenario() -> dict[str, Any]:
         .script("reactor_list.first.wait_for", None)
     )
     page.declare_locator(
-        '[data-testid^="ReactionFacepileCollection-"] a[href*="/feed/update/"]',
+        (
+            'main a:has(svg[id*="-consumption-"])'
+            ':not([componentkey^="replaceableComment_"] a)'
+            ':not(:has([data-testid^="ReactionFacepileCollection-"]))'
+        ),
         "reaction_details",
     )
     page.declare_derived("reaction_details", "first", "reaction_details.first")
