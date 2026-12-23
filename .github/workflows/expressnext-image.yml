@@ -76,7 +76,14 @@ jobs:
         if: github.ref == 'refs/heads/expressnext'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Pushes the archive the scan read, so the bytes shipped are the bytes
+        # scanned. Not `docker push`: from 2026-12-22 it failed on every attempt
+        # with "unknown blob" on the Python base image's bottom layer, while
+        # every blob of the last good image still answered HEAD 200.
         run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker push "$IMAGE:${{ steps.tag.outputs.tag }}"
+          skopeo --version
+          echo "$GH_TOKEN" | skopeo login ghcr.io -u "${{ github.actor }}" --password-stdin
+          skopeo copy --retry-times 3 --format v2s2 \
+            "docker-archive:image.tar:$IMAGE:${{ steps.tag.outputs.tag }}" \
+            "docker://$IMAGE:${{ steps.tag.outputs.tag }}"
           echo "Pushed $IMAGE:${{ steps.tag.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
